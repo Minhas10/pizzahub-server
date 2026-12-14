@@ -1,13 +1,15 @@
 # PizzaHub — Server (Express API)
 
-All PizzaHub application APIs live here. The Next.js client contains **no**
-application API routes; it talks to this server over HTTP.
+All PizzaHub business APIs live here. The only Next.js API route is the
+Better Auth handler in the client repo (`src/app/api/auth/[...all]`, moved
+there at the project owner's request 2026-12-14); this server verifies its
+JWTs via JWKS. The client talks to this server over HTTP for everything else.
 
 ## Stack
-Express 5 · MongoDB (driver, single shared `MongoClient`) · Better Auth
-(`/api/auth/*` mounted via `toNodeHandler`) · JWT plugin + JWKS verification
-(`jose`) · Stripe Checkout (subscriptions, **no webhooks**) · ImgBB uploads
-(`multer`) · CORS (client origin only, credentials allowed).
+Express 5 · MongoDB (driver, single shared `MongoClient`) · JWKS JWT
+verification (`jose`, against `<CLIENT_URL>/api/auth/jwks`) · Stripe
+Checkout (subscriptions, **no webhooks**) · ImgBB uploads (`multer`) ·
+CORS (client origin + localhost:3001, credentials allowed).
 
 ## Run locally
 ```bash
@@ -17,16 +19,17 @@ node index.js          # http://localhost:8000 (PORT env; does not listen when N
 ```
 
 ## Environment variables (names only)
-`MONGODB_URI`, `MONGODB_DB` (default `groupdb`), `CLIENT_URL`, `PORT`,
-`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` (this server's public origin),
-`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `STRIPE_SECRET_KEY`,
-`STRIPE_PRICE_ID`, `IMGBB_API_KEY`. There is intentionally **no**
+`MONGODB_URI`, `MONGODB_DB` (default `groupdb`), `CLIENT_URL` (also the
+auth/JWKS origin), `PORT`, `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`,
+`IMGBB_API_KEY`. Auth secrets (`BETTER_AUTH_SECRET`, Google OAuth) now live
+only in the client repo's server-side env. There is intentionally **no**
 `STRIPE_WEBHOOK_SECRET`.
 
 ## MongoDB connection (TopologyClosed fix)
 `db.js` creates **one** `MongoClient`, cached on `globalThis`, with a cached
-connect promise (`getDb()`). The same client backs Better Auth
-(`mongodbAdapter(db, { client })`) and every business API. It is never closed
+connect promise (`getDb()`). The client repo's auth uses the identical
+pattern (`src/app/lib/db.js`, separate process) against the same database.
+The client is never closed
 per-request, so Vercel/serverless reuse cannot hit `MongoTopologyClosedError`
 from our lifecycle handling. Indexes are created once (lazily, cached):
 unique sparse on `transactions.stripeSessionId` / `stripeInvoiceId`,
@@ -51,8 +54,10 @@ Better Auth owns `user` (actual name — verified in DB), `account`, `session`,
   `stripeSubscriptionId`, `cancelAtPeriodEnd`, `roleAssignedAt`.
 
 ## Auth, roles & JWT middleware
-- Better Auth (email/password + Google) is mounted on Express:
-  `app.all("/api/auth/*splat", toNodeHandler(auth))`.
+- Better Auth (email/password + Google) runs in the client repo's Next.js
+  route handler (`pizzahub-client/src/app/api/auth/[...all]/route.js` →
+  `toNextJsHandler(auth)`, config in `src/app/lib/auth.js`). Express no
+  longer mounts `/api/auth/*` (verified: returns 404 here).
 - `databaseHooks.user.create.before` forces public signups to
   `customer`/`vendor` only (anything else → `customer`); `subscriptionPlan`
   is always `free`, `isBlocked` always `false` at signup. Admin is **never**
@@ -61,7 +66,7 @@ Better Auth owns `user` (actual name — verified in DB), `account`, `session`,
   user pick `customer|vendor` **once** (`roleAssignedAt` guard), never `admin`.
 - Protected APIs require `Authorization: Bearer <jwt>`. `verifyToken`
   verifies signature + expiry with `jose.jwtVerify` against the Better Auth
-  JWKS at `${BETTER_AUTH_URL}/api/auth/jwks` (EdDSA), loads the user by
+  JWKS at `${CLIENT_URL}/api/auth/jwks` (EdDSA, served by Next), loads the user by
   `sub` from MongoDB, rejects blocked users (403), and attaches the **DB**
   user/role. `requireRole("vendor"|"customer"|"admin")` then enforces
   401 (unauthenticated) vs 403 (wrong role). Roles/IDs from bodies/queries
@@ -129,7 +134,8 @@ Customer food orders never touch Stripe.
 only `{url,displayUrl,thumb}`. Menu creation requires an uploaded image URL.
 
 ## API summary
-Auth/users: `/api/auth/*`, `GET /api/me`, `PATCH /api/me/profile`,
+Auth/users: `/api/auth/*` is served by the client repo's Next route handler;
+here: `GET /api/me`, `PATCH /api/me/profile`,
 `POST /api/me/onboarding-role`.
 Uploads: `POST /api/upload/menu-image`, `POST /api/upload/image`.
 Menu: `GET /api/menu-items` (public; `search,category,location,sortBy=price,
@@ -168,8 +174,9 @@ Never expose passwords/tokens in admin APIs (`pubUser` allow-list).
 
 ## Deployment
 Vercel (`vercel.json` → `@vercel/node`, all routes to `index.js`); set all
-env vars above on the server project. `CLIENT_URL` = deployed client origin,
-`BETTER_AUTH_URL` = deployed server origin, Google redirect =
-`<BETTER_AUTH_URL>/api/auth/callback/google`. In production the Express app
+env vars above on the server project. `CLIENT_URL` = deployed client origin
+(also the JWKS origin — the client must be deployed for token verification
+to work). Google redirect is now `<client-origin>/api/auth/callback/google`
+(configured on the client deployment). In production the Express app
 exports instead of listening (Vercel handler); locally `node index.js`
 listens on `PORT`.

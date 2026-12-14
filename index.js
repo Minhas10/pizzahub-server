@@ -5,18 +5,16 @@ import multer from "multer";
 import Stripe from "stripe";
 import { ObjectId } from "mongodb";
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { toNodeHandler } from "better-auth/node";
-import { auth } from "./auth.js";
 import { collections } from "./db.js";
 
 const app = express();
 const PORT = process.env.PORT || 8000;
 const CLIENT_URL = (process.env.CLIENT_URL || "http://localhost:3000").replace(/\/+$/, "");
-const SERVER_URL = (process.env.BETTER_AUTH_URL || `http://localhost:${PORT}`).replace(/\/+$/, "");
 
-app.use(cors({ origin: CLIENT_URL, credentials: true }));
-// Better Auth handler (mounted on Express per assignment; no Next API routes)
-app.all("/api/auth/*splat", toNodeHandler(auth));
+app.use(cors({ origin: [CLIENT_URL, "http://localhost:3001"], credentials: true }));
+// Better Auth lives in the client repo's Next.js route handler
+// (pizzahub-client/src/app/api/auth/[...all]/route.js) at the owner's
+// request. This server only verifies its JWTs via JWKS (see getJwks).
 app.use(express.json({ limit: "2mb" }));
 
 const CATEGORIES = ["Classic Pizzas","Vegetarian Pizzas","Meat Lovers","Specialty / Gourmet Pizzas","Sides & Appetizers","Beverages & Desserts"];
@@ -26,9 +24,9 @@ const escRe = s => String(s).replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
 const fail = (res,code,msg)=>res.status(code).json({error:msg,message:msg});
 const validId = id => { try { return new ObjectId(id); } catch { return null; } };
 
-// ---------- JWT verification (JWKS, signature+expiry via jose) ----------
+// ---------- JWT verification (JWKS from the Next auth origin; signature+expiry via jose) ----------
 let jwks=null;
-const getJwks=()=> jwks || (jwks=createRemoteJWKSet(new URL(`${SERVER_URL}/api/auth/jwks`)));
+const getJwks=()=> jwks || (jwks=createRemoteJWKSet(new URL(`${CLIENT_URL}/api/auth/jwks`)));
 async function verifyToken(req,res,next){
   const h=req.headers.authorization||"";
   const token=h.startsWith("Bearer ")?h.slice(7):null;
