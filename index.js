@@ -3,13 +3,56 @@ import "dotenv/config";
 import cors from "cors";
 import multer from "multer";
 import Stripe from "stripe";
-import { ObjectId } from "mongodb";
+import { MongoClient, ObjectId } from "mongodb";
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { collections } from "./db.js";
 
 const app = express();
 const PORT = process.env.PORT || 8000;
 const CLIENT_URL = (process.env.CLIENT_URL || "http://localhost:3000").replace(/\/+$/, "");
+
+// ---------- MongoDB connection + collections (inlined; was db.js) ----------
+// Single reusable MongoClient for the whole process (fixes TopologyClosed:
+// one cached client+promise, never closed per-request). Cached on globalThis
+// so Vercel/serverless reuse is safe.
+const mongoUri = process.env.MONGODB_URI;
+if (!mongoUri) throw new Error("MONGODB_URI is not set");
+const g = globalThis;
+if (!g._pizzaMongoClient) g._pizzaMongoClient = new MongoClient(mongoUri, { maxPoolSize: 10 });
+const mongoClient = g._pizzaMongoClient;
+const DB_NAME = process.env.MONGODB_DB || "groupdb";
+
+let dbPromise = null, idxPromise = null;
+function getDb() {
+  if (!dbPromise) {
+    dbPromise = mongoClient.connect().then(() => mongoClient.db(DB_NAME));
+    dbPromise.catch(() => { dbPromise = null; });
+  }
+  return dbPromise;
+}
+async function collections() {
+  const db = await getDb();
+  if (!idxPromise) {
+    idxPromise = (async () => {
+      try {
+        await db.collection("transactions").createIndex({ stripeSessionId: 1 }, { unique: true, sparse: true });
+        await db.collection("transactions").createIndex({ stripeInvoiceId: 1 }, { unique: true, sparse: true });
+        await db.collection("menuItems").createIndex({ status: 1, isActive: 1, price: 1 });
+        await db.collection("menuItems").createIndex({ vendorId: 1, status: 1 });
+        await db.collection("orders").createIndex({ customerId: 1, status: 1, createdAt: -1 });
+        await db.collection("orders").createIndex({ vendorId: 1, status: 1, createdAt: -1 });
+        await db.collection("orders").createIndex({ itemId: 1, deliveryDate: 1, customerId: 1 });
+      } catch (e) { console.error("index setup:", e.message); idxPromise = null; }
+    })();
+  }
+  await idxPromise;
+  return {
+    db,
+    users: db.collection("user"), // Better Auth collection (verified in DB)
+    menuItems: db.collection("menuItems"),
+    orders: db.collection("orders"),
+    transactions: db.collection("transactions"),
+  };
+}
 
 app.use(cors({ origin: [CLIENT_URL, "http://localhost:3001"], credentials: true }));
 // Better Auth lives in the client repo's Next.js route handler

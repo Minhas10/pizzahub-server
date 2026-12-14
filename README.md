@@ -26,9 +26,10 @@ only in the client repo's server-side env. There is intentionally **no**
 `STRIPE_WEBHOOK_SECRET`.
 
 ## MongoDB connection (TopologyClosed fix)
-`db.js` creates **one** `MongoClient`, cached on `globalThis`, with a cached
+The top of `index.js` (single-file server; formerly `db.js`, inlined at the
+owner's request) creates **one** `MongoClient`, cached on `globalThis`, with a cached
 connect promise (`getDb()`). The client repo's auth uses the identical
-pattern (`src/app/lib/db.js`, separate process) against the same database.
+pattern inside its `lib/auth.js` (separate process) against the same database.
 The client is never closed
 per-request, so Vercel/serverless reuse cannot hit `MongoTopologyClosedError`
 from our lifecycle handling. Indexes are created once (lazily, cached):
