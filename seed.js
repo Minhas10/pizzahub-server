@@ -28,8 +28,6 @@ const DATA = [
   [sliceV, "BBQ Chicken Feast", "Specialty / Gourmet Pizzas", "Smoky BBQ chicken, red onion and mozzarella drizzle.", 16.99, "Gulshan, Dhaka", U("1571407970349-bc81e7e96d47"), "approved"],
   [oven, "Cheese Burst Classic", "Classic Pizzas", "Double mozzarella core with a golden crust.", 10.99, "GEC Circle, Chattogram", U("1590947132387-155cc02f3212"), "approved"],
   [oven, "Spicy Meat Lovers", "Meat Lovers", "Beef, chicken pepperoni, jalapeños and chili oil.", 15.49, "GEC Circle, Chattogram", U("1585238342024-78d387f4a707"), "approved"],
-  [oven, "Garlic Bread Sticks", "Sides & Appetizers", "Buttery garlic sticks with herb dip.", 4.99, "Agrabad, Chattogram", U("1573140247632-f8fd74997d5c"), "approved"],
-  [sliceV, "Tiramisu Cup", "Beverages & Desserts", "Espresso-soaked layers with mascarpone.", 5.99, "Dhanmondi, Dhaka", U("1551024506-0bccd828d307"), "approved"],
   [oven, "Mango Fusion Cooler", "Beverages & Desserts", "Chilled mango cooler — awaiting review.", 3.49, "Agrabad, Chattogram", U("1546173159-315724a31696"), "pending"],
   [sliceV, "Old Promo Pie", "Classic Pizzas", "Discontinued item kept out of the public menu.", 9.99, "Uttara, Dhaka", U("1604382354936-07c5d9983bd3"), "rejected"],
 ];
